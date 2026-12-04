@@ -29,6 +29,12 @@ Installs the `dbgorilla` binary with a `dbg` alias — use whichever you prefer.
 dbgorilla --api-url https://<your-deployment> login
 ```
 
+If you signed up with an email and a password rather than Google, GitHub or GitLab, sign in with your organization name, exactly as on the sign-up form (capitals included), and your email. The browser link `login` prints cannot sign in these accounts. From a script or a coding agent, send the password on standard input:
+
+```sh
+printf '%s\n' "$PASSWORD" | dbgorilla login --organization "<organization name>" --account <email>
+```
+
 The first `dbgorilla login` persists the API URL (and `--insecure` if you pass it) to `~/.config/dbgorilla/cli.toml` (or `$XDG_CONFIG_HOME/dbgorilla/cli.toml`), so every subsequent command runs without flags. Installing from a self-hosted deployment's `install.sh` writes that file for you, so the URL is already set before you log in.
 
 ### Go install

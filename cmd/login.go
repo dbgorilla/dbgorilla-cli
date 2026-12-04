@@ -21,7 +21,7 @@ import (
 
 func init() {
 	loginCmd.Flags().String("mode", "", "Force auth mode: sso (Keycloak device flow) or password (internal). Auto-detect if omitted.")
-	loginCmd.Flags().String("organization", "", "Organization name exactly as on the sign-up form (password mode; prompted if omitted)")
+	loginCmd.Flags().String("organization", "", "Organization name exactly as on the sign-up form, capitals included (password mode; prompted if omitted)")
 	loginCmd.Flags().String("tenant", "", "Old name for --organization")
 	_ = loginCmd.Flags().MarkHidden("tenant")
 	loginCmd.Flags().String("account", "", "Username or email (password mode; prompted if omitted)")
@@ -100,7 +100,9 @@ func runLogin(cmd *cobra.Command, _ []string) error {
 		fmt.Println("  The browser page only accepts Google, GitHub and GitLab accounts.")
 		fmt.Println("  Signed up with an email and a password? Press Ctrl-C, then run:")
 		fmt.Println("    dbgorilla login --organization \"<organization name>\" --account <email>")
-		fmt.Println("  and type the password when asked, or send it on standard input.")
+		fmt.Println("  The organization name must match the sign-up form exactly, capitals included.")
+		fmt.Println("  Type the password when asked, or send it on standard input:")
+		fmt.Printf("%s\n", `    printf '%s\n' "$PASSWORD" | dbgorilla login --organization "<organization name>" --account <email>`)
 		var err error
 		if deviceCfg == nil {
 			// --mode sso was forced, so nothing has been discovered yet.

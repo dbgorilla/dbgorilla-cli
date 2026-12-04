@@ -39,7 +39,7 @@ func PromptCredentials(ctx context.Context, prefill PasswordCredentials) (Passwo
 	// first one buffered all of piped stdin, so the password read hit EOF.
 	r := bufio.NewReader(os.Stdin)
 	if creds.Tenant == "" {
-		v, err := promptLine(ctx, r, "Organization name (as on the sign-up form)")
+		v, err := promptLine(ctx, r, "Organization name (exactly as on the sign-up form, capitals included)")
 		if err != nil {
 			return creds, err
 		}
@@ -188,12 +188,12 @@ func loginRefused(body []byte, creds PasswordCredentials) error {
 		return errors.New("sign-in failed: the email address on this account is not verified yet. " +
 			"Click the link in the verification email, then sign in again")
 	case strings.Contains(d, "organization"):
-		return fmt.Errorf("sign-in failed: no organization named %q. Use the organization name exactly as you typed it on the sign-up form", creds.Tenant)
+		return fmt.Errorf("sign-in failed: no organization named %q. Use the organization name exactly as you typed it on the sign-up form, capitals included", creds.Tenant)
 	case text != "" && !strings.Contains(d, "incorrect") && !strings.Contains(d, "invalid"):
 		return fmt.Errorf("sign-in failed: %s", text)
 	}
 	return fmt.Errorf("sign-in failed: the organization name, the username or email, or the password is wrong (organization %q).\n"+
-		"  The organization name must match the sign-up form exactly.\n"+
+		"  The organization name must match the sign-up form exactly, capitals included.\n"+
 		"  Signed up with Google, GitHub or GitLab? Run `dbgorilla login` without --mode password", creds.Tenant)
 }
 
