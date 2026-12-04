@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/charmbracelet/huh"
 	"github.com/dbgorilla/dbgorilla-cli/internal/api"
 	"github.com/dbgorilla/dbgorilla-cli/internal/auth"
 	"github.com/dbgorilla/dbgorilla-cli/internal/config"
@@ -96,7 +97,10 @@ func runLogin(cmd *cobra.Command, _ []string) error {
 	switch mode {
 	case "sso":
 		fmt.Println(style.Info("Signing in through your browser (Google, GitHub or GitLab)..."))
-		fmt.Println("  Signed up with email and password? Press Ctrl-C and run: dbgorilla login --mode password")
+		fmt.Println("  The browser page only accepts Google, GitHub and GitLab accounts.")
+		fmt.Println("  Signed up with an email and a password? Press Ctrl-C, then run:")
+		fmt.Println("    dbgorilla login --organization \"<organization name>\" --account <email>")
+		fmt.Println("  and type the password when asked, or send it on standard input.")
 		var err error
 		if deviceCfg == nil {
 			// --mode sso was forced, so nothing has been discovered yet.
@@ -211,10 +215,20 @@ func chooseSignInMode(cmd *cobra.Command) string {
 	if !stdinIsTerminal() {
 		return "sso"
 	}
-	if promptYesNo("Did you sign up with an email and password? (No: Google, GitHub or GitLab)", false) {
-		return "password"
-	}
-	return "sso"
+	// Name both ways of signing up side by side. A yes/no about passwords
+	// read as a formality, and its default sent password accounts to the
+	// browser page, which cannot sign them in.
+	// Left unanswered (Ctrl-C, closed input), the choice stays at the browser,
+	// which is what runs without a terminal too.
+	mode := "sso"
+	_ = runForm(huh.NewSelect[string]().
+		Title("How did you sign up for DBGorilla?").
+		Options(
+			huh.NewOption("With Google, GitHub or GitLab (opens a browser link)", "sso"),
+			huh.NewOption("With an email address and a password", "password"),
+		).
+		Value(&mode))
+	return mode
 }
 
 // reachedTheAPI reports whether a failed device-config lookup still tells us

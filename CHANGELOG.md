@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `dbgorilla login` in a terminal now asks "How did you sign up?" and lists
+  both ways, instead of a yes/no question whose default opened the browser
+  link. The browser link only signs in Google, GitHub and GitLab accounts.
+- Without a terminal, the browser-link message now shows the exact command for
+  an email-and-password account.
+- The installed DBGorilla skill tells coding agents to ask how the user signed
+  up before running `dbgorilla login`.
+
 ## v0.9.1
 
 ### Added

@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/dbgorilla/dbgorilla-cli/internal/config"
 	"github.com/spf13/cobra"
@@ -245,10 +247,20 @@ func TestChooseSignInMode(t *testing.T) {
 // In a terminal the user is asked how they signed up; the answer decides
 // which sign-in runs.
 func TestChooseSignInModeAsks(t *testing.T) {
-	for answer, want := range map[string]string{"y\n": "password", "n\n": "sso"} {
+	for answer, want := range map[string]string{"2\n": "password", "1\n": "sso"} {
 		asTerminal(t, answer)
 		if got := chooseSignInMode(loginTestCmd()); got != want {
 			t.Errorf("answer %q: got %q, want %q", answer, got, want)
 		}
+	}
+}
+
+// If the question cannot be answered (the input fails), browser sign-in runs,
+// as it does without a terminal.
+func TestChooseSignInModeUnanswered(t *testing.T) {
+	asTerminal(t, "")
+	formIO.in = iotest.ErrReader(errors.New("input closed"))
+	if got := chooseSignInMode(loginTestCmd()); got != "sso" {
+		t.Errorf("got %q, want sso", got)
 	}
 }
