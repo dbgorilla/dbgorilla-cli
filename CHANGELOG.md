@@ -4,11 +4,14 @@
 
 ### Changed
 
-- Every sign-in hint for an email-and-password account now says to run
-  `dbgorilla login --organization ... --account ...` in your own terminal and
-  type the password there. The CLI no longer suggests piping the password, which
-  invited coding agents to ask for it in chat. Piping still works for
-  unattended scripts.
+- The CLI's sign-in hints for an email-and-password account (next to the
+  browser link, and the error when there is no terminal), the README and the
+  installed skill now give one command,
+  `dbgorilla login --organization "<organization name>" --account <email>`, to
+  run in your own terminal and type the password there. When the organization
+  and account were already given, the error fills them in. The CLI no longer
+  suggests piping the password, which invited coding agents to ask for it in
+  chat. Piping still works for unattended scripts.
 - The installed skill tells coding agents to hand that command to the user
   rather than run it themselves.
 

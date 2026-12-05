@@ -5,10 +5,11 @@ description: Use whenever the work touches a database - writing or reviewing SQL
 
 # Check DBGorilla before touching a database
 
-If the DBGorilla MCP tools are not connected, run `dbgorilla setup-ide`. Ask how
-the user signed up before `dbgorilla login`: its browser link works only for Google,
-GitHub and GitLab. For email and password, give the user `dbgorilla login --organization
-"<name>" --account <email>` to run in their own terminal; never take the password in chat.
+If the DBGorilla MCP tools are not connected, run `dbgorilla setup-ide`. Before
+`dbgorilla login`, ask how the user signed up: its browser link works only for
+Google, GitHub and GitLab. For an email and a password, give the user this to run
+in their own terminal, and never take the password in chat:
+`dbgorilla login --organization "<organization name>" --account <email>`
 
 The code in front of you does not tell you what the database is actually
 doing. DBGorilla does. Use its MCP tools first, then decide.
@@ -25,10 +26,8 @@ doing. DBGorilla does. Use its MCP tools first, then decide.
    real schema and statistics rather than guessing the plan from the SQL.
    Where DBGorilla can run the experiment, run it.
 
-Then say what you found and what it changes about the approach.
-
-If DBGorilla has nothing for the component in question, say so and carry on --
-but say it, rather than quietly falling back to guesswork.
+Then say what you found and what it changes about the approach. If DBGorilla has
+nothing for the component, say so rather than quietly falling back to guesswork.
 
 ## When the project needs a PostgreSQL database
 
@@ -42,9 +41,8 @@ DBGorilla can host one, monitored from the start. Ask the user first, then:
 - `dbgorilla_dbaas_get_database_credentials` (Create Hosted Database Login)
   issues a login (the password is shown once). Put its `connection_uri` where
   the project reads config (e.g. `DATABASE_URL` in an untracked `.env`). It
-  expires after one hour, at its `expires_at`: tell the user, and that calling
-  it again gives a new one to replace in `.env`. Connections already open
-  survive the expiry.
+  expires after one hour, at its `expires_at`: tell the user; calling it again
+  gives a new one for `.env`, and connections already open survive the expiry.
 - Delete only a database the user names, passing that name as `confirm_name`.
 
 Its `component_id` then works with every tool above.

@@ -72,23 +72,35 @@ func PromptCredentials(ctx context.Context, prefill PasswordCredentials) (Passwo
 	if len(missing) > 0 {
 		msg := "missing " + strings.Join(missing, ", ")
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			msg += noKeyboardHint()
+			msg += ".\n  There is no keyboard to read from here.\n" +
+				PasswordSignInAdvice("  ", creds.Tenant, creds.Account)
 		}
 		return creds, errors.New(msg)
 	}
 	return creds, nil
 }
 
-// noKeyboardHint explains what to do when there is no terminal to type into,
-// for example inside a coding agent.
-func noKeyboardHint() string {
-	exe, err := os.Executable()
-	if err != nil {
-		exe = "dbgorilla"
+// PasswordSignInCommand is the command an email-and-password account signs in
+// with. It is the single source of that instruction: the CLI's messages use it,
+// and tests hold the README and the installed skill to it, so the copies cannot
+// drift apart. Values the user already gave are filled in.
+func PasswordSignInCommand(organization, account string) string {
+	if organization == "" {
+		organization = "<organization name>"
 	}
-	return ".\n  There is no keyboard to read from here. Run this in your own terminal and\n" +
-		"  type the password there:\n" +
-		"    " + exe + " login --organization \"<organization name>\" --account <email>"
+	if account == "" {
+		account = "<email>"
+	}
+	return fmt.Sprintf("dbgorilla login --organization %q --account %s", organization, account)
+}
+
+// PasswordSignInAdvice is the full instruction around PasswordSignInCommand,
+// each line prefixed with indent. The password is typed in the user's own
+// terminal: suggesting it be piped in invites a coding agent to ask for it.
+func PasswordSignInAdvice(indent, organization, account string) string {
+	return indent + "Run this in your own terminal and type the password there:\n" +
+		indent + "  " + PasswordSignInCommand(organization, account) + "\n" +
+		indent + "The organization name must match the sign-up form exactly, capitals included."
 }
 
 // LoginPassword exchanges credentials for tokens and stores them.

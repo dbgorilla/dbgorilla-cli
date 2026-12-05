@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/dbgorilla/dbgorilla-cli/internal/auth"
 )
 
 // Auto-detect chooses SSO when the device-config endpoint is present. We stop
@@ -36,6 +38,15 @@ func TestRunLogin_AutoDetectChoosesSSO(t *testing.T) {
 	}
 	if !strings.Contains(out, "Signing in through your browser") {
 		t.Errorf("auto-detect should have selected SSO mode:\n%s", out)
+	}
+	// A coding agent running login lands here; the output must hand a
+	// password account the command to run itself, before the browser link.
+	cmdAt := strings.Index(out, auth.PasswordSignInCommand("", ""))
+	if cmdAt < 0 || !strings.Contains(out, "own terminal") {
+		t.Errorf("browser-link output should say how a password account signs in:\n%s", out)
+	}
+	if strings.Contains(out, "standard input") {
+		t.Errorf("browser-link output must not suggest piping the password:\n%s", out)
 	}
 }
 

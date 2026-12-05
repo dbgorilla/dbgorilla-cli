@@ -373,3 +373,40 @@ func TestLoginPassword_UnverifiedEmail(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// The case a coding agent hits: organization and account passed as flags, no
+// password and no terminal. Sign-in must stop, ask for nothing, and give the
+// command with the user's own values to run in their own terminal.
+func TestPromptCredentials_AgentWithoutPassword(t *testing.T) {
+	withStdin(t, "")
+	creds, err := PromptCredentials(context.Background(),
+		PasswordCredentials{Tenant: "Acme Corp", Account: "ana@acme.example"})
+	if err == nil {
+		t.Fatal("expected sign-in to stop without a password")
+	}
+	if creds.Password != "" {
+		t.Errorf("password = %q, want none read", creds.Password)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "missing password") {
+		t.Errorf("err = %v, want the missing password named", err)
+	}
+	want := `dbgorilla login --organization "Acme Corp" --account ana@acme.example`
+	if !strings.Contains(msg, want) {
+		t.Errorf("err = %v, want the command with the given values: %s", err, want)
+	}
+	if strings.Contains(msg, "<organization name>") || strings.Contains(msg, "standard input") {
+		t.Errorf("err = %v: no placeholders for given values, and no piping", err)
+	}
+}
+
+func TestPasswordSignInCommand(t *testing.T) {
+	if got, want := PasswordSignInCommand("", ""),
+		`dbgorilla login --organization "<organization name>" --account <email>`; got != want {
+		t.Errorf("placeholders: got %s, want %s", got, want)
+	}
+	if got, want := PasswordSignInCommand(`Ann's "Org"`, "a@b.example"),
+		`dbgorilla login --organization "Ann's \"Org\"" --account a@b.example`; got != want {
+		t.Errorf("quoting: got %s, want %s", got, want)
+	}
+}
