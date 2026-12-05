@@ -72,23 +72,44 @@ func PromptCredentials(ctx context.Context, prefill PasswordCredentials) (Passwo
 	if len(missing) > 0 {
 		msg := "missing " + strings.Join(missing, ", ")
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			msg += noKeyboardHint()
+			msg += ".\n  There is no keyboard to read from here.\n" +
+				PasswordSignInAdvice("  ", creds.Tenant, creds.Account)
 		}
 		return creds, errors.New(msg)
 	}
 	return creds, nil
 }
 
-// noKeyboardHint explains what to do when there is no terminal to type into,
-// for example inside a coding agent.
-func noKeyboardHint() string {
-	exe, err := os.Executable()
-	if err != nil {
-		exe = "dbgorilla"
+// PasswordSignInCommand is the command an email-and-password account signs in
+// with. It is the single source of that instruction: the CLI's messages use it,
+// and tests hold the README and the installed skill to it, so the copies cannot
+// drift apart. Values the user already gave are filled in.
+func PasswordSignInCommand(organization, account string) string {
+	org, acct := `"<organization name>"`, "<email>"
+	if organization != "" {
+		org = shellQuote(organization)
 	}
-	return ".\n  There is no keyboard to read from here. Either run this in a separate terminal:\n" +
-		"    " + exe + " login --mode password\n" +
-		"  or pass --organization and --account and pipe the password on standard input"
+	if account != "" {
+		acct = shellQuote(account)
+	}
+	return "dbgorilla login --organization " + org + " --account " + acct
+}
+
+// shellQuote makes s one literal word for a POSIX shell. The command above is
+// printed for the user to paste, so a value like A$(id) or a;b must not run
+// anything: inside single quotes nothing is special except the single quote
+// itself, which is closed, escaped and reopened.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// PasswordSignInAdvice is the full instruction around PasswordSignInCommand,
+// each line prefixed with indent. The password is typed in the user's own
+// terminal: suggesting it be piped in invites a coding agent to ask for it.
+func PasswordSignInAdvice(indent, organization, account string) string {
+	return indent + "Run this in your own terminal and type the password there:\n" +
+		indent + "  " + PasswordSignInCommand(organization, account) + "\n" +
+		indent + "The organization name must match the sign-up form exactly, capitals included."
 }
 
 // LoginPassword exchanges credentials for tokens and stores them.
