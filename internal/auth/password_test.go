@@ -105,8 +105,11 @@ func TestPromptCredentials_MissingFieldsError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "missing organization name, username or email") {
 		t.Fatalf("err = %v, want the missing fields named", err)
 	}
-	if !strings.Contains(err.Error(), "separate terminal") {
+	if !strings.Contains(err.Error(), "your own terminal") {
 		t.Errorf("err = %v, want the no-keyboard hint", err)
+	}
+	if strings.Contains(err.Error(), "standard input") {
+		t.Errorf("err = %v: the hint must not suggest piping the password", err)
 	}
 }
 

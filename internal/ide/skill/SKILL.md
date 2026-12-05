@@ -7,8 +7,8 @@ description: Use whenever the work touches a database - writing or reviewing SQL
 
 If the DBGorilla MCP tools are not connected, run `dbgorilla setup-ide`. Ask how
 the user signed up before `dbgorilla login`: its browser link works only for Google,
-GitHub and GitLab. For email and password, run `dbgorilla login --organization
-"<name>" --account <email>`; the user types the password, never in chat.
+GitHub and GitLab. For email and password, give the user `dbgorilla login --organization
+"<name>" --account <email>` to run in their own terminal; never take the password in chat.
 
 The code in front of you does not tell you what the database is actually
 doing. DBGorilla does. Use its MCP tools first, then decide.

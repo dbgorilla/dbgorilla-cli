@@ -86,9 +86,9 @@ func noKeyboardHint() string {
 	if err != nil {
 		exe = "dbgorilla"
 	}
-	return ".\n  There is no keyboard to read from here. Either run this in a separate terminal:\n" +
-		"    " + exe + " login --mode password\n" +
-		"  or pass --organization and --account and pipe the password on standard input"
+	return ".\n  There is no keyboard to read from here. Run this in your own terminal and\n" +
+		"  type the password there:\n" +
+		"    " + exe + " login --organization \"<organization name>\" --account <email>"
 }
 
 // LoginPassword exchanges credentials for tokens and stores them.
