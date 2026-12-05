@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -391,7 +392,7 @@ func TestPromptCredentials_AgentWithoutPassword(t *testing.T) {
 	if !strings.Contains(msg, "missing password") {
 		t.Errorf("err = %v, want the missing password named", err)
 	}
-	want := `dbgorilla login --organization "Acme Corp" --account ana@acme.example`
+	want := `dbgorilla login --organization 'Acme Corp' --account 'ana@acme.example'`
 	if !strings.Contains(msg, want) {
 		t.Errorf("err = %v, want the command with the given values: %s", err, want)
 	}
@@ -405,8 +406,64 @@ func TestPasswordSignInCommand(t *testing.T) {
 		`dbgorilla login --organization "<organization name>" --account <email>`; got != want {
 		t.Errorf("placeholders: got %s, want %s", got, want)
 	}
-	if got, want := PasswordSignInCommand(`Ann's "Org"`, "a@b.example"),
-		`dbgorilla login --organization "Ann's \"Org\"" --account a@b.example`; got != want {
-		t.Errorf("quoting: got %s, want %s", got, want)
+	if got, want := PasswordSignInCommand("Acme Corp", "ana@acme.example"),
+		`dbgorilla login --organization 'Acme Corp' --account 'ana@acme.example'`; got != want {
+		t.Errorf("values: got %s, want %s", got, want)
+	}
+}
+
+// The command is printed for the user to paste into a shell. Pasting it must
+// pass each value through as one literal argument and run nothing else,
+// whatever the organization or account contains. The test pastes it into a
+// real POSIX shell, with a stand-in dbgorilla that records its arguments.
+func TestPasswordSignInCommand_PastesSafely(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no POSIX shell here")
+	}
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args")
+	fake := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done > \"" + argsFile + "\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "dbgorilla"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ran := filepath.Join(dir, "ran")
+	cases := map[string]string{
+		"command substitution": "A$(touch " + ran + ")",
+		"backticks":            "A`touch " + ran + "`",
+		"variable":             "Pa$$ $HOME Corp",
+		"history bang":         "Hi! there",
+		"single quote":         "Ann's Org",
+		"double quote":         `The "Best" Org`,
+		"backslash":            `back\slash\n`,
+		"spaces":               "  two  spaces  ",
+		"leading dash":         "-x",
+		"semicolon":            "a; touch " + ran,
+		"newline":              "line one\ntouch " + ran,
+		"glob":                 "*",
+	}
+	for name, value := range cases {
+		t.Run(name, func(t *testing.T) {
+			_ = os.Remove(argsFile)
+			line := PasswordSignInCommand(value, value)
+			cmd := exec.Command(sh, "-c", line)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("pasting %q failed: %v\n%s", line, err, out)
+			}
+			if _, err := os.Stat(ran); err == nil {
+				t.Fatalf("pasting %q ran a command", line)
+			}
+			raw, err := os.ReadFile(argsFile)
+			if err != nil {
+				t.Fatalf("stand-in dbgorilla never ran for %q: %v", line, err)
+			}
+			got := strings.Split(strings.TrimSuffix(string(raw), "\x00"), "\x00")
+			want := []string{"login", "--organization", value, "--account", value}
+			if strings.Join(got, "|") != strings.Join(want, "|") || len(got) != len(want) {
+				t.Errorf("pasting %q gave arguments %q, want %q", line, got, want)
+			}
+		})
 	}
 }

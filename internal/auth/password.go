@@ -85,13 +85,22 @@ func PromptCredentials(ctx context.Context, prefill PasswordCredentials) (Passwo
 // and tests hold the README and the installed skill to it, so the copies cannot
 // drift apart. Values the user already gave are filled in.
 func PasswordSignInCommand(organization, account string) string {
-	if organization == "" {
-		organization = "<organization name>"
+	org, acct := `"<organization name>"`, "<email>"
+	if organization != "" {
+		org = shellQuote(organization)
 	}
-	if account == "" {
-		account = "<email>"
+	if account != "" {
+		acct = shellQuote(account)
 	}
-	return fmt.Sprintf("dbgorilla login --organization %q --account %s", organization, account)
+	return "dbgorilla login --organization " + org + " --account " + acct
+}
+
+// shellQuote makes s one literal word for a POSIX shell. The command above is
+// printed for the user to paste, so a value like A$(id) or a;b must not run
+// anything: inside single quotes nothing is special except the single quote
+// itself, which is closed, escaped and reopened.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // PasswordSignInAdvice is the full instruction around PasswordSignInCommand,
