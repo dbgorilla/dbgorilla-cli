@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.9.3
 
 ### Added
 
@@ -23,6 +23,10 @@
   collector image's built-in one, so a certificate authority already installed
   on the host works without either. An existing collector keeps its trust
   until it is reinstalled.
+
+### Dependencies
+
+- Go modules and GitHub Actions bumped to current versions.
 
 ## v0.9.2
 
