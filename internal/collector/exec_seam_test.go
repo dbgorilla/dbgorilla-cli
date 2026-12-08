@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -86,6 +87,18 @@ func TestHelperProcess(t *testing.T) {
 		emit("HP_INFO", os.Getenv("HP_INFO_OUT"))
 	case "pull":
 		emit("HP_PULL", "")
+	case "load":
+		// The archive arrives on stdin; a mismatch with HP_LOAD_STDIN means
+		// the caller did not stream what it downloaded.
+		in, _ := io.ReadAll(os.Stdin)
+		if want, ok := os.LookupEnv("HP_LOAD_STDIN"); ok && string(in) != want {
+			os.Stderr.WriteString("unexpected archive on stdin\n")
+			os.Exit(4)
+		}
+		emit("HP_LOAD", os.Getenv("HP_LOAD_OUT"))
+	case "image":
+		// `docker image inspect -f {{.Id}} <ref>`
+		emit("HP_IMAGE_ID", os.Getenv("HP_IMAGE_ID_OUT"))
 	case "inspect":
 		var format string
 		for i, a := range args {

@@ -65,6 +65,13 @@ type APIConfig struct {
 	// flag was used so the user doesn't have to pass it on every call
 	// against an on-prem deployment with a private CA.
 	Insecure bool `toml:"insecure,omitempty"`
+	// CACert is a PEM file of extra certificate authorities to trust for this
+	// deployment, for one whose certificate the machine does not already
+	// trust. Unlike Insecure it keeps verification on.
+	CACert string `toml:"ca_cert,omitempty"`
+	// ImageSource is where a Docker collector's image comes from: one of
+	// ImageSources. Like CACert it applies only to the deployment saved with it.
+	ImageSource string `toml:"image_source,omitempty"`
 }
 
 // Dir returns the per-user config directory (XDG-aware), creating it if
@@ -239,6 +246,43 @@ func ResolveInsecure(apiURL string, flagValue, flagSet bool) bool {
 		return true
 	}
 	return false
+}
+
+// ResolveCACert returns the CA file to trust for requests to apiURL, or "".
+// DBGORILLA_CA_CERT wins; otherwise a persisted api.ca_cert applies only to the
+// deployment it was persisted with, as api.insecure does.
+func ResolveCACert(apiURL string) string {
+	if env := os.Getenv("DBGORILLA_CA_CERT"); env != "" {
+		return env
+	}
+	if u, _ := LoadUser(); u != nil && u.API.CACert != "" && sameHostOrUnknown(apiURL, u.API.URL) {
+		return u.API.CACert
+	}
+	if s, _ := LoadSystem(); s != nil && s.API.CACert != "" && sameHostOrUnknown(apiURL, s.API.URL) {
+		return s.API.CACert
+	}
+	return ""
+}
+
+// Image sources. Auto uses the image the deployment serves, else the registry.
+const (
+	ImageSourceAuto       = "auto"
+	ImageSourceDeployment = "deployment"
+	ImageSourceRegistry   = "registry"
+)
+
+// ImageSources lists the valid image-source values.
+var ImageSources = []string{ImageSourceAuto, ImageSourceDeployment, ImageSourceRegistry}
+
+// ResolveImageSource returns the saved image source for apiURL, or "".
+func ResolveImageSource(apiURL string) string {
+	if u, _ := LoadUser(); u != nil && u.API.ImageSource != "" && sameHostOrUnknown(apiURL, u.API.URL) {
+		return u.API.ImageSource
+	}
+	if s, _ := LoadSystem(); s != nil && s.API.ImageSource != "" && sameHostOrUnknown(apiURL, s.API.URL) {
+		return s.API.ImageSource
+	}
+	return ""
 }
 
 func sameHostOrUnknown(apiURL, configuredURL string) bool {

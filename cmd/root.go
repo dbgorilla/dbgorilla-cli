@@ -8,6 +8,7 @@ import (
 	"github.com/dbgorilla/dbgorilla-cli/internal/api"
 	"github.com/dbgorilla/dbgorilla-cli/internal/auth"
 	"github.com/dbgorilla/dbgorilla-cli/internal/config"
+	"github.com/dbgorilla/dbgorilla-cli/internal/httpx"
 	"github.com/dbgorilla/dbgorilla-cli/internal/style"
 	"github.com/spf13/cobra"
 )
@@ -45,7 +46,7 @@ var rootCmd = &cobra.Command{
 	// unless a test explicitly opts in via style.SetEnabled.
 	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 		style.SetEnabled(resolveColor(cmd))
-		return nil
+		return useConfiguredCA(cmd)
 	},
 }
 
@@ -92,6 +93,22 @@ func newAPIClient(cmd *cobra.Command) *api.Client {
 		return api.NewInsecureClient(apiURL)
 	}
 	return api.NewClient(apiURL)
+}
+
+// useConfiguredCA makes every client trust the CA configured for this
+// deployment. An unreadable file is an error, not a fallback to the system
+// roots, which would only fail later with a vaguer certificate error.
+func useConfiguredCA(cmd *cobra.Command) error {
+	flagURL, _ := cmd.Flags().GetString("api-url")
+	apiURL, _ := config.ResolveAPIURL(flagURL)
+	path := config.ResolveCACert(apiURL)
+	if path == "" {
+		return nil
+	}
+	if err := httpx.UseCACert(path); err != nil {
+		return fmt.Errorf("%w\n  Fix the path with: dbg config set ca-cert <file>", err)
+	}
+	return nil
 }
 
 // resolveInsecure returns whether TLS verification should be skipped for

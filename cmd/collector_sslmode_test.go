@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dbgorilla/dbgorilla-cli/internal/api"
 	"github.com/dbgorilla/dbgorilla-cli/internal/collector"
 	"github.com/dbgorilla/dbgorilla-cli/internal/preflight"
 	"github.com/spf13/cobra"
@@ -15,9 +16,12 @@ import (
 // probe dials a real server, so leaving it live made every install test wait
 // out a connection timeout. Tests that care about probing call stubProbe.
 // The newest-release lookup is stubbed for the same reason: it asks the public
-// registry. Tests that care about it call stubLatestRelease.
+// registry. Tests that care about it call stubLatestRelease. And by default the
+// deployment serves no collector image, so no test downloads one; tests that
+// care call stubServedImage.
 func TestMain(m *testing.M) {
 	probeTLS = func(context.Context, string) preflight.TLSSupport { return preflight.TLSUnknown }
+	serveImage = func(context.Context, *api.Client) (string, string, error) { return "", "", api.ErrNotServed }
 	latestCollectorRelease = func() (string, string, error) {
 		return collector.ImageForVersion(testLatestVersion), testLatestVersion, nil
 	}

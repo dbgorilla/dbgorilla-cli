@@ -26,6 +26,7 @@ func isolate(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home) // os.UserHomeDir reads this on Windows
 	t.Setenv("DBGORILLA_API_URL", "")
+	t.Setenv("DBGORILLA_CA_CERT", "")
 	t.Setenv("COPILOT_HOME", "")
 	// A developer's ambient Instaclustr credentials must never leak into (or
 	// satisfy) the resolve paths under test.

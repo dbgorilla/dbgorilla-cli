@@ -18,8 +18,10 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -67,7 +69,7 @@ func sharedTransport(insecure bool) *http.Transport {
 		return transportInsecure
 	}
 	transportOnce.Do(func() {
-		transportSecure = &http.Transport{}
+		transportSecure = &http.Transport{TLSClientConfig: httpx.TLSConfig()}
 	})
 	return transportSecure
 }
@@ -326,4 +328,47 @@ func (c *Client) refreshViaKeycloak(old *auth.Tokens) (*auth.Tokens, error) {
 		return nil, fmt.Errorf("token refresh succeeded but storing the new tokens failed: %w", err)
 	}
 	return newTokens, nil
+}
+
+// ErrNotServed is OpenDownload's answer when the deployment does not serve the
+// file.
+var ErrNotServed = errors.New("not served by this deployment")
+
+// ErrUnavailable is OpenDownload's answer to a 5xx: the deployment, or a proxy
+// in front of it, failed to answer right now.
+var ErrUnavailable = errors.New("unavailable right now")
+
+// OpenDownload GETs a public file the deployment serves, such as the collector
+// image, and returns the body for the caller to stream and close. A 404 is
+// ErrNotServed and a 5xx is ErrUnavailable. The body can be hundreds of MB, so unlike Do it isn't read
+// into memory or held to the client timeout; ctx bounds it.
+func (c *Client) OpenDownload(ctx context.Context, path string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("cannot create request: %w", err)
+	}
+	req.Header.Set("User-Agent", "dbgorilla-cli/"+userAgentVersion)
+	hc := *c.HTTPClient
+	hc.Timeout = 0
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request failed: %w", err)
+	}
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		_ = resp.Body.Close()
+		return nil, ErrNotServed
+	case resp.StatusCode >= 500:
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("GET %s: HTTP %d: %w", path, resp.StatusCode, ErrUnavailable)
+	case resp.StatusCode != http.StatusOK:
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("GET %s: HTTP %d", path, resp.StatusCode)
+	case strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html"):
+		// A web app's catch-all route answers unknown paths with its index
+		// page and a 200; that is not the file.
+		_ = resp.Body.Close()
+		return nil, ErrNotServed
+	}
+	return resp.Body, nil
 }

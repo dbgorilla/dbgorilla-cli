@@ -91,6 +91,9 @@ var (
 	// latestCollectorRelease asks the public registry for the newest collector
 	// release, so tests can answer without reaching it.
 	latestCollectorRelease = collector.LatestRelease
+	// serveImage loads the collector image the deployment serves, so tests
+	// can answer without a deployment or a Docker engine.
+	serveImage = loadServedImage
 )
 
 func init() {
@@ -102,6 +105,7 @@ func init() {
 	installCmd.Flags().String("db-password", "", "Database password (prompted without echo if omitted; or set "+collector.DBPasswordEnv+"). Re-running a gcp install keeps a password-auth collector on its stored password; pass --db-password \"\" to move it to IAM auth")
 	installCmd.Flags().String("ssl-mode", "verify-full", "libpq ssl_mode: disable, require, verify-ca, verify-full (defaults to disable for --target docker, whose database is local and non-TLS by definition)")
 	installCmd.Flags().String("image", "", "Collector container image (default: the newest collector release, pinned to its exact version)")
+	installCmd.Flags().String("image-source", "", "Where a Docker collector's image comes from: auto, deployment or registry (default: the saved image-source, else auto)")
 	installCmd.Flags().Bool("yes", false, "Skip confirmation prompts")
 	installCmd.Flags().Bool("dry-run", false, "Render config and print the docker command without minting, writing, or starting anything")
 	installCmd.Flags().String("auth-url", "", "Override the auth host base URL (default: collector's deployment default)")
@@ -109,7 +113,7 @@ func init() {
 	_ = installCmd.Flags().MarkDeprecated("keycloak-url", "use --auth-url instead")
 	installCmd.Flags().String("otlp-url", "", "Override the OTLP gateway base URL")
 	installCmd.Flags().String("opamp-url", "", "Override the OpAMP websocket base URL")
-	installCmd.Flags().String("ca-cert", "", "Path to a PEM CA bundle to trust (for private/internal-CA deployments)")
+	installCmd.Flags().String("ca-cert", "", "Path to a PEM CA bundle to trust (for private/internal-CA deployments; defaults to the CLI's ca-cert)")
 	installCmd.Flags().Bool("force", false, "Provision even if the database preflight reports failures")
 
 	// --target selects where the collector runs; the cloud targets use the
@@ -137,6 +141,7 @@ func init() {
 	logsCmd.Flags().String("tail", "100", "Number of trailing log lines to show")
 
 	collectorUpgradeCmd.Flags().String("image", "", "Collector image to upgrade to (default: the newest collector release)")
+	collectorUpgradeCmd.Flags().String("image-source", "", "Where a Docker collector's image comes from: auto, deployment or registry (default: the saved image-source, else auto)")
 	collectorUpgradeCmd.Flags().Bool("allow-downgrade", false, "Install an older collector version than the one currently running")
 
 	collectorCmd.AddCommand(installCmd, statusCmd, listCmd, logsCmd, startCmd, stopCmd, restartCmd, collectorUpgradeCmd, uninstallCmd, encodeConfigCmd)
@@ -253,7 +258,7 @@ func runInstallLocal(cmd *cobra.Command) error {
 		return err
 	}
 	// The image too, so a failed lookup leaves no identity behind.
-	image, imageSource, err := resolveImage(cmd)
+	image, imageSource, err := resolveDockerImage(cmd, client)
 	if err != nil {
 		return err
 	}
@@ -1480,11 +1485,15 @@ func dryRunInstall(cmd *cobra.Command) error {
 	}
 	configPath, _ := collector.ConfigPath()
 	envPath, _ := collector.EnvPath()
-	image, _, err := resolveImage(cmd)
-	if err != nil {
+	image := "<the collector image this deployment serves>"
+	if src, err := imageSourceFor(cmd); err != nil {
 		return err
+	} else if src != config.ImageSourceDeployment || cmd.Flags().Changed("image") {
+		if image, _, err = resolveImage(cmd); err != nil {
+			return err
+		}
 	}
-	caCert, _ := cmd.Flags().GetString("ca-cert")
+	caCert := requestedCACert(cmd)
 	if caCert != "" {
 		if abs, err := filepath.Abs(caCert); err == nil {
 			caCert = abs
@@ -1867,7 +1876,12 @@ func runCollectorUpgrade(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	image, imageSource, err := resolveImage(cmd)
+	var image, imageSource string
+	if st.IsAWS() || st.IsGCP() {
+		image, imageSource, err = resolveImage(cmd)
+	} else {
+		image, imageSource, err = resolveDockerImage(cmd, newAPIClient(cmd))
+	}
 	if err != nil {
 		return err
 	}
@@ -2248,9 +2262,53 @@ func printPreflight(rep preflight.Report) {
 	}
 }
 
-// resolveCACert validates --ca-cert and returns an absolute path (or "").
+// hostCABundles are where Linux distros keep the system CA bundle.
+var hostCABundles = []string{
+	"/etc/ssl/certs/ca-certificates.crt", // Debian, Ubuntu, Alpine
+	"/etc/pki/tls/certs/ca-bundle.crt",   // RHEL, Fedora
+}
+
+// requestedCACert is --ca-cert, or else the CA the CLI trusts for this
+// deployment, since the collector talks to the same hosts. A self-hosted
+// deployment with neither gets the host's CA bundle, which is usually where
+// an internal CA has already been installed.
+func requestedCACert(cmd *cobra.Command) string {
+	if p, _ := cmd.Flags().GetString("ca-cert"); p != "" {
+		return p
+	}
+	flagURL, _ := cmd.Flags().GetString("api-url")
+	apiURL, _ := config.ResolveAPIURL(flagURL)
+	if p := config.ResolveCACert(apiURL); p != "" {
+		return p
+	}
+	if isDefaultDeployment(apiURL) {
+		return ""
+	}
+	return hostCABundle()
+}
+
+// hostCABundle resolves symlinks so the bind mount gets the file itself.
+func hostCABundle() string {
+	for _, p := range hostCABundles {
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			return real
+		}
+	}
+	return ""
+}
+
+// isDefaultDeployment compares parsed hosts, not strings: a substring test
+// calls "https://evil.example/?ref=dbgorilla.com" production.
+func isDefaultDeployment(apiURL string) bool {
+	prod, perr := url.Parse(config.DefaultAPIURL)
+	got, gerr := url.Parse(apiURL)
+	return perr == nil && gerr == nil && got.Hostname() == prod.Hostname()
+}
+
+// resolveCACert validates the CA from requestedCACert and returns an absolute
+// path (or "").
 func resolveCACert(cmd *cobra.Command) (string, error) {
-	p, _ := cmd.Flags().GetString("ca-cert")
+	p := requestedCACert(cmd)
 	if p == "" {
 		return "", nil
 	}
@@ -2279,6 +2337,9 @@ func resolveImage(cmd *cobra.Command) (image, source string, err error) {
 		}
 		return v, "--image override", nil
 	}
+	if v, _ := cmd.Flags().GetString("image-source"); v == config.ImageSourceDeployment {
+		return "", "", errors.New("--image-source deployment works only for a collector that runs in Docker; this one pulls its image from a registry")
+	}
 	image, version, err := latestCollectorRelease()
 	if err != nil {
 		return "", "", fmt.Errorf("could not find the newest collector release: %w\n"+
@@ -2286,6 +2347,73 @@ func resolveImage(cmd *cobra.Command) (image, source string, err error) {
 			err, collector.ImageRepo, collector.ImageRepo)
 	}
 	return image, "collector " + version + ", latest release", nil
+}
+
+// imageSourceFor is --image-source, else the image source saved for this
+// deployment, else auto.
+func imageSourceFor(cmd *cobra.Command) (string, error) {
+	src, _ := cmd.Flags().GetString("image-source")
+	if src == "" {
+		flagURL, _ := cmd.Flags().GetString("api-url")
+		apiURL, _ := config.ResolveAPIURL(flagURL)
+		src = config.ResolveImageSource(apiURL)
+	}
+	if src == "" {
+		return config.ImageSourceAuto, nil
+	}
+	if !slices.Contains(config.ImageSources, src) {
+		return "", fmt.Errorf("invalid image-source %q (expected: %s)", src, strings.Join(config.ImageSources, ", "))
+	}
+	return src, nil
+}
+
+// resolveDockerImage is resolveImage for a local Docker collector, but it
+// tries the image the deployment serves before the registry, as the image
+// source allows. A served image that fails to load is an error, not a
+// fallback: that host likely can't reach the registry anyway.
+func resolveDockerImage(cmd *cobra.Command, client *api.Client) (image, source string, err error) {
+	if cmd.Flags().Changed("image") {
+		return resolveImage(cmd)
+	}
+	src, err := imageSourceFor(cmd)
+	if err != nil {
+		return "", "", err
+	}
+	if src == config.ImageSourceRegistry {
+		return resolveImage(cmd)
+	}
+	id, tag, err := serveImage(cmd.Context(), client)
+	switch {
+	case src == config.ImageSourceDeployment && (errors.Is(err, api.ErrNotServed) || errors.Is(err, api.ErrUnavailable)):
+		return "", "", fmt.Errorf("image-source is deployment, and the collector image this deployment serves isn't available (%w)\n"+
+			"  To use the public registry instead: --image-source registry, or dbg config set image-source auto", err)
+	case errors.Is(err, api.ErrNotServed):
+		return resolveImage(cmd)
+	case errors.Is(err, api.ErrUnavailable):
+		fmt.Println(style.Warn(fmt.Sprintf("Couldn't get the collector image this deployment serves (%v). Using the registry instead.", err)))
+		return resolveImage(cmd)
+	case err != nil:
+		return "", "", fmt.Errorf("loading the collector image this deployment serves: %w\n"+
+			"  To use a registry instead, pass --image %s:<version>", err, collector.ImageRepo)
+	}
+	if tag == "" {
+		tag = "untagged image"
+	}
+	return id, tag + ", served by this deployment", nil
+}
+
+// loadServedImage downloads the deployment's collector image into Docker.
+func loadServedImage(ctx context.Context, client *api.Client) (id, tag string, err error) {
+	if ctx == nil { // a command run without Execute, as in tests
+		ctx = context.Background()
+	}
+	body, err := client.OpenDownload(ctx, collector.ServedImagePath())
+	if err != nil {
+		return "", "", err
+	}
+	defer func() { _ = body.Close() }()
+	fmt.Println(style.Info("Loading the collector image this deployment serves..."))
+	return collector.LoadImage(body)
 }
 
 // endpointsFromFlags reads the optional endpoint overrides. Empty values fall
@@ -2356,13 +2484,7 @@ func warnIfFallingBackToProd(e collector.Endpoints, cmd *cobra.Command) {
 	if apiURL == "" {
 		return // unset, and therefore the production deployment by default
 	}
-	// Compare the parsed HOST against production's, not the string against a substring: a
-	// substring test calls "https://evil.example/?ref=dbgorilla.com" production and silently
-	// withholds the warning, which is the one outcome this must not produce. Anything that does
-	// not parse, or does not match, is treated as not-production and warns.
-	prod, perr := url.Parse(config.DefaultAPIURL)
-	got, gerr := url.Parse(apiURL)
-	if perr == nil && gerr == nil && got.Hostname() == prod.Hostname() {
+	if isDefaultDeployment(apiURL) {
 		return
 	}
 	var missing []string

@@ -2,6 +2,7 @@ package collector
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -16,6 +17,7 @@ var (
 	execCommand  = exec.Command
 	execLookPath = exec.LookPath
 	goos         = runtime.GOOS
+	goarch       = runtime.GOARCH
 )
 
 // ImageRepo is the published collector repository. Images are named
@@ -38,7 +40,8 @@ func ImageForVersion(version string) string {
 // pulled and its repo digest resolved, yielding "<ref>@sha256:...". A tag is
 // mutable; a digest is not.
 func PinnedRef(ref string) (string, error) {
-	if strings.Contains(ref, "@sha256:") {
+	// A bare image ID (from LoadImage) is as fixed as a digest.
+	if strings.Contains(ref, "@sha256:") || strings.HasPrefix(ref, "sha256:") {
 		return ref, nil
 	}
 	if err := docker("pull", ref); err != nil {
@@ -61,6 +64,58 @@ func pinnedRefFrom(ref, repoDigest string) (string, error) {
 		return "", fmt.Errorf("unexpected repo digest %q for %s", repoDigest, ref)
 	}
 	return ref + "@" + digest, nil
+}
+
+// ServedImagePath is where a deployment serves a collector image for this
+// machine's architecture, for a host that cannot reach the public registry.
+// The file is `docker save` output, optionally compressed.
+func ServedImagePath() string {
+	return "/cli/dbg-collector-linux-" + goarch + ".tar.gz"
+}
+
+// LoadImage feeds an image archive to `docker load` and returns the loaded
+// image's ID ("sha256:...") and its tag ("" when untagged). Run the ID: a
+// loaded tag has no registry digest, and pinning one would mean a pull.
+func LoadImage(archive io.Reader) (id, tag string, err error) {
+	c := execCommand("docker", "load")
+	c.Stdin = archive
+	out, err := c.CombinedOutput()
+	if err != nil {
+		return "", "", fmt.Errorf("docker load failed: %w\n%s", err, strings.TrimSpace(string(out)))
+	}
+	ref, tag := loadedRef(string(out))
+	if ref == "" {
+		return "", "", fmt.Errorf("docker load named no image:\n%s", strings.TrimSpace(string(out)))
+	}
+	if strings.HasPrefix(ref, "sha256:") {
+		return ref, "", nil
+	}
+	idOut, err := execCommand("docker", "image", "inspect", "-f", "{{.Id}}", ref).Output()
+	if err != nil {
+		return "", "", fmt.Errorf("cannot read the ID of loaded image %s: %w", ref, err)
+	}
+	id = strings.TrimSpace(string(idOut))
+	if !strings.HasPrefix(id, "sha256:") {
+		return "", "", fmt.Errorf("unexpected image ID %q for %s", id, ref)
+	}
+	return id, tag, nil
+}
+
+// loadedRef reads `docker load` output ("Loaded image: <tag>" or
+// "Loaded image ID: sha256:...") and returns what to inspect and the tag, if
+// any. The collector archive holds one image, so the first line wins.
+func loadedRef(out string) (ref, tag string) {
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if v, ok := strings.CutPrefix(line, "Loaded image ID: "); ok {
+			return strings.TrimSpace(v), ""
+		}
+		if v, ok := strings.CutPrefix(line, "Loaded image: "); ok {
+			v = strings.TrimSpace(v)
+			return v, v
+		}
+	}
+	return "", ""
 }
 
 // DefaultContainerName is the stable name for the local collector container.

@@ -31,6 +31,8 @@ func stubLatestRelease(t *testing.T, version string, err error) {
 func imageTestCmd() *cobra.Command {
 	c := &cobra.Command{}
 	c.Flags().String("image", "", "")
+	c.Flags().String("image-source", "", "")
+	c.Flags().String("api-url", "", "")
 	return c
 }
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `dbg config set ca-cert <file>` trusts a deployment whose certificate comes
+  from a private certificate authority, with verification left on. The CLI
+  and any collector it installs both use it. `DBGORILLA_CA_CERT` sets it for
+  one shell, and `install.sh` saves it when given the same variable.
+- `dbg collector install` and `dbg collector upgrade` on Docker use the
+  collector image the deployment serves, when it serves one, so a host with no
+  route to the public registry can run a collector.
+- `--image-source` and `dbg config set image-source` pick where a Docker
+  collector's image comes from: `auto`, `deployment` (never the internet) or
+  `registry`. A self-hosted `install.sh` saves `deployment` when the
+  deployment serves the collector image.
+
+### Changed
+
+- On Linux, a collector installed for a self-hosted deployment with no
+  `ca-cert` set now trusts the host's system CA bundle instead of the
+  collector image's built-in one, so a certificate authority already installed
+  on the host works without either. An existing collector keeps its trust
+  until it is reinstalled.
+
 ## v0.9.2
 
 ### Changed

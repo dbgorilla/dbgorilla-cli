@@ -12,11 +12,18 @@
 #
 # Air-gapped friendly: the binary download comes from the same backend host
 # that served this script (no GitHub/Homebrew calls during install).
+#
+# A deployment whose certificate comes from an authority this machine does not
+# trust: pass the authority's PEM file to both curl and this script, and the CLI
+# (and any collector it installs) will trust it from then on:
+#
+#   curl -fsSL --cacert ca.pem https://<your-deployment>/install.sh | DBGORILLA_CA_CERT=ca.pem bash
 
 set -euo pipefail
 
 API_URL="${DBGORILLA_API_URL:-__API_URL__}"
 INSTALL_DIR="${DBG_INSTALL_DIR:-/usr/local/bin}"
+CA_CERT="${DBGORILLA_CA_CERT:-}"
 
 if [ -z "${API_URL}" ] || [ "${API_URL}" = "__API_URL__" ]; then
   echo "Error: API URL not set." >&2
@@ -37,12 +44,17 @@ case "$OS" in
   *) echo "Error: unsupported OS: $OS" >&2; exit 1 ;;
 esac
 
+if [ -n "$CA_CERT" ] && [ ! -r "$CA_CERT" ]; then
+  echo "Error: DBGORILLA_CA_CERT is set but ${CA_CERT} cannot be read." >&2
+  exit 1
+fi
+
 BINARY_URL="${API_URL%/}/cli/dbg-${OS}-${ARCH}"
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
 
 echo "Downloading dbg-${OS}-${ARCH} from ${API_URL}..."
-if ! curl -fsSL "$BINARY_URL" -o "$TMP"; then
+if ! curl -fsSL ${CA_CERT:+--cacert "$CA_CERT"} "$BINARY_URL" -o "$TMP"; then
   echo "Error: download failed from ${BINARY_URL}" >&2
   echo "       Verify the backend has CLI binaries deployed for ${OS}-${ARCH}." >&2
   exit 1
@@ -60,6 +72,18 @@ else
 fi
 trap - EXIT
 
+# A deployment that serves the collector image gets image_source = deployment,
+# so collectors installed from this CLI never pull from the internet. The
+# endpoint answers GET only; --max-filesize stops the download at the headers.
+# Same rule as the CLI: a 200 that isn't a web app's HTML page is the file.
+IMAGE_SOURCE=""
+PROBE=$(curl -sS ${CA_CERT:+--cacert "$CA_CERT"} --max-filesize 1 --max-time 30 -o /dev/null \
+  -w '%{http_code} %{content_type}' "${API_URL%/}/cli/dbg-collector-linux-${ARCH}.tar.gz" 2>/dev/null || true)
+case "$PROBE" in
+  "200 text/html"*) ;;
+  "200 "*) IMAGE_SOURCE=deployment ;;
+esac
+
 # Write user config. printf with a format string treats $API_URL purely as
 # a parameter -- never shell-interpreted -- so $(...)/backticks in a
 # malicious or malformed __API_URL__ value can't execute. The URL goes
@@ -76,11 +100,27 @@ CONFIG_FILE="$CONFIG_DIR/cli.toml"
 : > "$CONFIG_FILE.tmp"
 chmod 600 "$CONFIG_FILE.tmp"
 printf '[api]\nurl = "%s"\n' "$API_URL" > "$CONFIG_FILE.tmp"
+if [ -n "$IMAGE_SOURCE" ]; then
+  printf 'image_source = "%s"\n' "$IMAGE_SOURCE" >> "$CONFIG_FILE.tmp"
+fi
+if [ -n "$CA_CERT" ]; then
+  # A copy, so the CLI keeps trusting the deployment after the file it was
+  # given is moved or cleaned up.
+  cp "$CA_CERT" "$CONFIG_DIR/ca.pem"
+  chmod 644 "$CONFIG_DIR/ca.pem"
+  printf 'ca_cert = "%s"\n' "$CONFIG_DIR/ca.pem" >> "$CONFIG_FILE.tmp"
+fi
 mv "$CONFIG_FILE.tmp" "$CONFIG_FILE"
 
 echo ""
 echo "✓ Installed dbgorilla to ${INSTALL_DIR}/dbgorilla (with 'dbg' alias)"
 echo "✓ Configured api-url: ${API_URL}"
+if [ -n "$CA_CERT" ]; then
+  echo "✓ Trusting the certificate authority in ${CONFIG_DIR}/ca.pem"
+fi
+if [ -n "$IMAGE_SOURCE" ]; then
+  echo "✓ Collectors will use the image this deployment serves"
+fi
 echo ""
 echo "Next:"
 echo "  dbgorilla login"

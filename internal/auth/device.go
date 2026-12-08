@@ -424,6 +424,10 @@ func httpClient(insecure bool) *http.Client {
 	}
 	if insecure {
 		c.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec
+	} else {
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.TLSClientConfig = httpx.TLSConfig()
+		c.Transport = t
 	}
 	return c
 }
