@@ -97,12 +97,7 @@ func runLogin(cmd *cobra.Command, _ []string) error {
 	switch mode {
 	case "sso":
 		fmt.Println(style.Info("Signing in through your browser (Google, GitHub or GitLab)..."))
-		fmt.Println("  The browser page only accepts Google, GitHub and GitLab accounts.")
-		fmt.Println("  Signed up with an email and a password? Press Ctrl-C, then run:")
-		fmt.Println("    dbgorilla login --organization \"<organization name>\" --account <email>")
-		fmt.Println("  The organization name must match the sign-up form exactly, capitals included.")
-		fmt.Println("  Type the password when asked, or send it on standard input:")
-		fmt.Printf("%s\n", `    printf '%s\n' "$PASSWORD" | dbgorilla login --organization "<organization name>" --account <email>`)
+		fmt.Println(browserLinkNote())
 		var err error
 		if deviceCfg == nil {
 			// --mode sso was forced, so nothing has been discovered yet.
@@ -202,6 +197,14 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// browserLinkNote is printed before the browser link: that page cannot sign
+// in an email-and-password account, so it says what to run instead.
+func browserLinkNote() string {
+	return "  The browser page only accepts Google, GitHub and GitLab accounts.\n" +
+		"  Signed up with an email and a password? Press Ctrl-C.\n" +
+		auth.PasswordSignInAdvice("  ", "", "")
 }
 
 // chooseSignInMode picks between the browser link and password sign-in on a

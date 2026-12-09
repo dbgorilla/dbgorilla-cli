@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dbgorilla/dbgorilla-cli/internal/auth"
 )
 
 // TestSkillBodyIsUsable guards the two things a broken skill fails silently
@@ -226,4 +228,23 @@ func TestSkillPathFailures(t *testing.T) {
 			t.Error("want an error when the skills path cannot be a directory")
 		}
 	})
+}
+
+// The password sign-in command is written once, in auth.PasswordSignInCommand.
+// The skill and the README carry copies a reader sees without running the CLI;
+// this holds them to the same text so the instructions cannot drift apart.
+func TestSignInCommandMatchesEverywhere(t *testing.T) {
+	want := auth.PasswordSignInCommand("", "")
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"skill": skillBody, "README.md": string(readme)} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s does not contain the sign-in command %s", name, want)
+		}
+		if strings.Contains(text, "| dbgorilla login") {
+			t.Errorf("%s pipes into dbgorilla login; the password is typed in the user's own terminal", name)
+		}
+	}
 }
