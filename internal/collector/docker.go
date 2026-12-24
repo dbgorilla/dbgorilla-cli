@@ -14,7 +14,9 @@ import (
 // behavior is unchanged; tests substitute fakes to avoid invoking a real
 // docker daemon or depending on the host OS.
 var (
-	execCommand  = exec.Command
+	execCommand = exec.Command
+	// caTrust reports how an image takes a private CA; tests replace it.
+	caTrust      = imageCATrust
 	execLookPath = exec.LookPath
 	goos         = runtime.GOOS
 	goarch       = runtime.GOARCH
@@ -139,10 +141,10 @@ type Runner struct {
 	Image       string
 	ConfigPath  string
 	EnvFilePath string
-	// CACertPath, when set, is a PEM CA bundle mounted into the container and
-	// named by DBG__DBGORILLA__CA_CERT, which the collector adds to its system
-	// roots. Not SSL_CERT_FILE: that replaces the system roots, so a
-	// deployment's publicly signed hosts would stop verifying.
+	// CACertPath, when set, is a PEM CA bundle mounted into the container. An
+	// image that reads dbgorilla.ca_cert gets it there, added to its system
+	// roots; any other image gets SSL_CERT_FILE, which replaces them (see
+	// imageCATrust).
 	CACertPath string
 }
 
@@ -152,6 +154,50 @@ const containerCAPath = "/etc/ssl/certs/dbg-collector-ca.pem"
 // collectorCAEnv is the collector setting (dbgorilla.ca_cert) that adds a CA to
 // its system roots.
 const collectorCAEnv = "DBG__DBGORILLA__CA_CERT"
+
+// caCertEnvLabel is the image label naming the env var that carries
+// dbgorilla.ca_cert. Images built before that setting have no such label.
+const caCertEnvLabel = "com.dbgorilla.collector.ca-cert-env"
+
+// CATrust is how a collector image takes a private CA.
+type CATrust int
+
+const (
+	// CATrustUnknown: the image's labels could not be read.
+	CATrustUnknown CATrust = iota
+	// CATrustReplaces: an image without dbgorilla.ca_cert; only SSL_CERT_FILE,
+	// which replaces the system roots.
+	CATrustReplaces
+	// CATrustAdds: the image reads dbgorilla.ca_cert, added to the system roots.
+	CATrustAdds
+)
+
+// imageCATrust reads the image's label. A version tag would not do: a release
+// retags an image built earlier, and --image or a served image may have no tag.
+// It needs the image locally, which holds once it has been pulled or loaded.
+func imageCATrust(image string) CATrust {
+	out, err := execCommand("docker", "image", "inspect", "-f",
+		`{{index .Config.Labels "`+caCertEnvLabel+`"}}`, image).Output()
+	if err != nil {
+		return CATrustUnknown
+	}
+	if strings.TrimSpace(string(out)) == collectorCAEnv {
+		return CATrustAdds
+	}
+	return CATrustReplaces
+}
+
+// caNote is the one line printed when the image cannot add a CA to its system
+// roots, so it falls back to SSL_CERT_FILE; empty when nothing needs saying.
+func caNote(trust CATrust) string {
+	switch trust {
+	case CATrustReplaces:
+		return "This collector image trusts only the CA file you gave, not public certificates as well; a newer collector image trusts both."
+	case CATrustUnknown:
+		return "Could not read the collector image's labels, so it gets the CA file as SSL_CERT_FILE: it will trust only that CA, not public certificates as well."
+	}
+	return ""
+}
 
 // runArgs builds the `docker run` argument list. On Linux we add the
 // host-gateway mapping so host.docker.internal resolves (it is native on
@@ -166,9 +212,13 @@ func (r Runner) runArgs() []string {
 		"-v", r.ConfigPath+":/etc/dbg-collector/collector.toml:ro",
 	)
 	if r.CACertPath != "" {
+		env := "SSL_CERT_FILE"
+		if caTrust(r.Image) == CATrustAdds {
+			env = collectorCAEnv
+		}
 		args = append(args,
 			"-v", r.CACertPath+":"+containerCAPath+":ro",
-			"-e", collectorCAEnv+"="+containerCAPath,
+			"-e", env+"="+containerCAPath,
 		)
 	}
 	args = append(args,
@@ -180,7 +230,19 @@ func (r Runner) runArgs() []string {
 
 // Run starts the collector container detached.
 func (r Runner) Run() error {
+	if note := r.CANote(); note != "" {
+		fmt.Println(note)
+	}
 	return docker(r.runArgs()...)
+}
+
+// CANote is the one line to show when the image cannot add the CA to its
+// system roots; empty when no CA is given or the image can.
+func (r Runner) CANote() string {
+	if r.CACertPath == "" {
+		return ""
+	}
+	return caNote(caTrust(r.Image))
 }
 
 // RunCommandString returns the printable `docker run ...` invocation, for

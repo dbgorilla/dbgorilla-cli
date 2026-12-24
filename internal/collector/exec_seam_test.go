@@ -97,7 +97,10 @@ func TestHelperProcess(t *testing.T) {
 		}
 		emit("HP_LOAD", os.Getenv("HP_LOAD_OUT"))
 	case "image":
-		// `docker image inspect -f {{.Id}} <ref>`
+		// `docker image inspect -f <format> <ref>`: the CA label, else {{.Id}}.
+		if strings.Contains(strings.Join(args, " "), "Config.Labels") {
+			emit("HP_IMAGE_LABEL", os.Getenv("HP_IMAGE_LABEL_OUT"))
+		}
 		emit("HP_IMAGE_ID", os.Getenv("HP_IMAGE_ID_OUT"))
 	case "inspect":
 		var format string

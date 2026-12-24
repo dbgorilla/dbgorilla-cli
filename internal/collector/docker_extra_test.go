@@ -132,27 +132,84 @@ func TestRunArgs_linuxAddsHostGateway(t *testing.T) {
 	}
 }
 
+// setCATrust fixes what the image reports about taking a CA.
+func setCATrust(t *testing.T, v CATrust) {
+	t.Helper()
+	orig := caTrust
+	caTrust = func(string) CATrust { return v }
+	t.Cleanup(func() { caTrust = orig })
+}
+
 func TestRunArgs_withCACert(t *testing.T) {
-	setGOOS(t, "darwin")
-	r := newRunner()
-	r.CACertPath = "/home/dev/ca.pem"
-	args := r.runArgs()
-	joined := strings.Join(args, " ")
-	if !strings.Contains(joined, "/home/dev/ca.pem:"+containerCAPath+":ro") {
-		t.Errorf("CA cert mount missing: %s", joined)
+	cases := []struct {
+		name  string
+		trust CATrust
+		env   string
+		not   string
+	}{
+		// SSL_CERT_FILE would replace the system roots, so publicly signed
+		// hosts would fail; an image that can add the CA must get it that way.
+		{"image reads ca_cert", CATrustAdds, collectorCAEnv, "SSL_CERT_FILE"},
+		// An older image ignores ca_cert; SSL_CERT_FILE is all it knows.
+		{"older image", CATrustReplaces, "SSL_CERT_FILE", collectorCAEnv},
+		// Unreadable labels: keep the behaviour every image supports.
+		{"labels unreadable", CATrustUnknown, "SSL_CERT_FILE", collectorCAEnv},
 	}
-	if !strings.Contains(joined, collectorCAEnv+"="+containerCAPath) {
-		t.Errorf("%s env missing: %s", collectorCAEnv, joined)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			setGOOS(t, "darwin")
+			setCATrust(t, c.trust)
+			r := newRunner()
+			r.CACertPath = "/home/dev/ca.pem"
+			args := r.runArgs()
+			joined := strings.Join(args, " ")
+			if !strings.Contains(joined, "/home/dev/ca.pem:"+containerCAPath+":ro") {
+				t.Errorf("CA cert mount missing: %s", joined)
+			}
+			if !strings.Contains(joined, c.env+"="+containerCAPath) {
+				t.Errorf("%s env missing: %s", c.env, joined)
+			}
+			if strings.Contains(joined, c.not) {
+				t.Errorf("unexpected %s: %s", c.not, joined)
+			}
+			// Image, then the --config-file flag and its path, trail the argument list.
+			n := len(args)
+			if args[n-3] != r.Image || args[n-2] != "--config-file" || args[n-1] != "/etc/dbg-collector/collector.toml" {
+				t.Errorf("image/config-file not at end of argv: %v", args)
+			}
+		})
 	}
-	// SSL_CERT_FILE would replace the container's system roots, so the
-	// deployment's publicly signed hosts would fail with UnknownIssuer.
-	if strings.Contains(joined, "SSL_CERT_FILE") {
-		t.Errorf("CA must not be wired through SSL_CERT_FILE: %s", joined)
+}
+
+func TestImageCATrust(t *testing.T) {
+	cases := []struct {
+		name, out, exit string
+		want            CATrust
+	}{
+		{"labelled", collectorCAEnv, "0", CATrustAdds},
+		{"no label", "<no value>", "0", CATrustReplaces},
+		{"inspect fails", "", "1", CATrustUnknown},
 	}
-	// Image, then the --config-file flag and its path, trail the argument list.
-	n := len(args)
-	if args[n-3] != r.Image || args[n-2] != "--config-file" || args[n-1] != "/etc/dbg-collector/collector.toml" {
-		t.Errorf("image/config-file not at end of argv: %v", args)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fakeDocker(t)
+			t.Setenv("HP_IMAGE_LABEL_OUT", c.out)
+			t.Setenv("HP_IMAGE_LABEL_EXIT", c.exit)
+			if got := imageCATrust("img:1"); got != c.want {
+				t.Errorf("imageCATrust = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestCANote(t *testing.T) {
+	if caNote(CATrustAdds) != "" {
+		t.Error("an image that adds the CA needs no note")
+	}
+	for _, trust := range []CATrust{CATrustReplaces, CATrustUnknown} {
+		if n := caNote(trust); n == "" || strings.Contains(n, "\n") {
+			t.Errorf("trust %v: want one line, got %q", trust, n)
+		}
 	}
 }
 
