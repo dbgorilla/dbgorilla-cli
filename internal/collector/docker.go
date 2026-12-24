@@ -140,15 +140,18 @@ type Runner struct {
 	ConfigPath  string
 	EnvFilePath string
 	// CACertPath, when set, is a PEM CA bundle mounted into the container and
-	// pointed at via SSL_CERT_FILE so the collector trusts a private/internal
-	// CA (e.g. on-prem or internal deployments). Note: this replaces the
-	// system trust bundle inside the container, so it is intended for
-	// deployments whose endpoints all chain to this CA.
+	// named by DBG__DBGORILLA__CA_CERT, which the collector adds to its system
+	// roots. Not SSL_CERT_FILE: that replaces the system roots, so a
+	// deployment's publicly signed hosts would stop verifying.
 	CACertPath string
 }
 
 // containerCAPath is where the user's CA bundle is mounted inside the container.
 const containerCAPath = "/etc/ssl/certs/dbg-collector-ca.pem"
+
+// collectorCAEnv is the collector setting (dbgorilla.ca_cert) that adds a CA to
+// its system roots.
+const collectorCAEnv = "DBG__DBGORILLA__CA_CERT"
 
 // runArgs builds the `docker run` argument list. On Linux we add the
 // host-gateway mapping so host.docker.internal resolves (it is native on
@@ -165,7 +168,7 @@ func (r Runner) runArgs() []string {
 	if r.CACertPath != "" {
 		args = append(args,
 			"-v", r.CACertPath+":"+containerCAPath+":ro",
-			"-e", "SSL_CERT_FILE="+containerCAPath,
+			"-e", collectorCAEnv+"="+containerCAPath,
 		)
 	}
 	args = append(args,

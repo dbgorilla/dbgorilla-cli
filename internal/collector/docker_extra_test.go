@@ -117,8 +117,8 @@ func TestRunArgs_darwinNoAddHost(t *testing.T) {
 	if !strings.Contains(joined, ":/etc/dbg-collector/collector.toml:ro") {
 		t.Errorf("config mount missing: %s", joined)
 	}
-	// No CA cert -> no SSL_CERT_FILE.
-	if strings.Contains(joined, "SSL_CERT_FILE") {
+	// No CA cert -> no CA wiring.
+	if strings.Contains(joined, collectorCAEnv) || strings.Contains(joined, "SSL_CERT_FILE") {
 		t.Errorf("unexpected CA wiring without CACertPath: %s", joined)
 	}
 }
@@ -141,8 +141,13 @@ func TestRunArgs_withCACert(t *testing.T) {
 	if !strings.Contains(joined, "/home/dev/ca.pem:"+containerCAPath+":ro") {
 		t.Errorf("CA cert mount missing: %s", joined)
 	}
-	if !strings.Contains(joined, "SSL_CERT_FILE="+containerCAPath) {
-		t.Errorf("SSL_CERT_FILE env missing: %s", joined)
+	if !strings.Contains(joined, collectorCAEnv+"="+containerCAPath) {
+		t.Errorf("%s env missing: %s", collectorCAEnv, joined)
+	}
+	// SSL_CERT_FILE would replace the container's system roots, so the
+	// deployment's publicly signed hosts would fail with UnknownIssuer.
+	if strings.Contains(joined, "SSL_CERT_FILE") {
+		t.Errorf("CA must not be wired through SSL_CERT_FILE: %s", joined)
 	}
 	// Image, then the --config-file flag and its path, trail the argument list.
 	n := len(args)
