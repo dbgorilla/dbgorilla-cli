@@ -1519,6 +1519,9 @@ func dryRunInstall(cmd *cobra.Command) error {
 	fmt.Print(rendered)
 	fmt.Println(style.Info("--- docker command ---"))
 	fmt.Println(runner.RunCommandString())
+	if note := runner.CANote(); note != "" {
+		fmt.Println(style.Warn(note))
+	}
 	return nil
 }
 
